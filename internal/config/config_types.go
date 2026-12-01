@@ -672,6 +672,13 @@ type RoutingConfig struct {
 	// "soonest-reset" (prefer the credential whose observed quota window resets soonest).
 	Strategy string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
 
+	// QuotaReserve keeps part of a Claude account's weekly quota unused while the
+	// soonest-reset strategy is active. Keys are account emails; values are the
+	// percent of the weekly (7d) window to keep, greater than 0 and at most 100.
+	// Once the observed weekly use reaches 100 minus that percent, the account is
+	// skipped until its weekly window resets. Other strategies ignore it.
+	QuotaReserve map[string]float64 `yaml:"quota-reserve,omitempty" json:"quota-reserve,omitempty"`
+
 	// SessionAffinity enables universal session-sticky routing for all clients.
 	// Explicit Claude Code, Codex, OpenCode, pi, and generic (X-Session-ID) session headers
 	// are preferred, followed by prompt_cache_key, Responses conversation IDs, legacy body IDs,

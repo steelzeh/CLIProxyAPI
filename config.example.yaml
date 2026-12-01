@@ -206,6 +206,14 @@ routing:
   # resets soonest, so allowance that would expire unused is spent first. Reset times come from
   # upstream response headers. A credential with no observation yet (e.g. after a restart) is sent one request
   # per hour to learn its reset; credentials whose window already reset are used last, in fill-first order.
+  # quota-reserve (soonest-reset only) keeps part of a Claude account's weekly quota unused.
+  # Map an account email to the percent of the weekly window to keep. When the weekly use that
+  # Anthropic reports reaches 100 minus that percent, the account is skipped and other accounts
+  # serve requests until its weekly window resets. If every account is held or unavailable, the
+  # request fails with 429. The check uses the use reported by the previous response, so one
+  # request can still cross the line.
+  # quota-reserve:
+  #   "you@example.com": 15
   # Enable universal session-sticky routing for all clients.
   # Explicit Claude Code, Codex, OpenCode, pi, and generic (X-Session-ID) session headers
   # are preferred, followed by prompt_cache_key, Responses conversation IDs, legacy body IDs,

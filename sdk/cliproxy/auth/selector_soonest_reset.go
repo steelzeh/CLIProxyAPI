@@ -34,11 +34,29 @@ const soonestResetProbeInterval = time.Hour
 // the strategy would degrade to fill-first. Credentials whose observed window
 // has already reset come after credentials with a future reset. Ties and
 // unknowns keep fill-first order.
+//
+// A Claude account with a weekly reserve (see NewSoonestResetSelector) is
+// skipped once its observed weekly use reaches the reserve, before priority
+// tiers are applied, so a lower tier serves the request instead.
 type SoonestResetSelector struct {
 	nowFunc func() time.Time
 
+	// reserves maps a lowercase account email to the percent of its weekly
+	// quota that must stay unused. It is read-only after construction.
+	reserves map[string]float64
+
 	mu       sync.Mutex
 	probedAt map[string]time.Time
+	// reserveHeld records the auth IDs skipped for their reserve at the last
+	// pick, so entering and leaving the reserve is logged once.
+	reserveHeld map[string]bool
+}
+
+// NewSoonestResetSelector returns a soonest-reset selector that keeps a weekly
+// quota reserve per Claude account. reserves maps an account email to the
+// percent of its weekly quota to leave unused; invalid entries are dropped.
+func NewSoonestResetSelector(reserves map[string]float64) *SoonestResetSelector {
+	return &SoonestResetSelector{reserves: NormalizeQuotaReserves(reserves)}
 }
 
 // Pick selects the available auth with the soonest observed quota reset.
@@ -48,9 +66,25 @@ func (s *SoonestResetSelector) Pick(ctx context.Context, provider, model string,
 	if s.nowFunc != nil {
 		now = s.nowFunc()
 	}
-	available, err := getSelectorAvailableAuths(ctx, auths, provider, model, now)
-	if err != nil {
-		return nil, err
+	var available []*Auth
+	if len(s.reserves) == 0 {
+		var err error
+		available, err = getSelectorAvailableAuths(ctx, auths, provider, model, now)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		// Drop reserved accounts before choosing the priority tier, so a
+		// reserved account in a higher tier hands over to a lower one.
+		all, err := getSelectorAvailableAuthsAcrossPriorities(ctx, auths, provider, model, now)
+		if err != nil {
+			return nil, err
+		}
+		kept, reservedUntil := s.withoutReservedAuths(all, now)
+		if len(kept) == 0 {
+			return nil, quotaReserveError(model, provider, reservedUntil.Sub(now))
+		}
+		available = highestPriorityAuths(kept)
 	}
 	available = preferCodexWebsocketAuths(ctx, provider, available)
 

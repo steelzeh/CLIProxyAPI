@@ -2,6 +2,7 @@ package cliproxy
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -63,6 +64,9 @@ type routingRuntimeState struct {
 	sessionAffinitySubagents      bool
 	sessionAffinityRebindOn       string
 	sessionAffinityRebindOnModels []string
+	// quotaReserve is the normalized weekly reserve per account; set only for
+	// the soonest-reset strategy, which is the only one that applies it.
+	quotaReserve map[string]float64
 }
 
 func (s routingRuntimeState) sameSelectorConfigExceptRebindOnModels(other routingRuntimeState) bool {
@@ -70,7 +74,8 @@ func (s routingRuntimeState) sameSelectorConfigExceptRebindOnModels(other routin
 		s.sessionAffinity == other.sessionAffinity &&
 		s.sessionAffinityTTL == other.sessionAffinityTTL &&
 		s.sessionAffinitySubagents == other.sessionAffinitySubagents &&
-		s.sessionAffinityRebindOn == other.sessionAffinityRebindOn
+		s.sessionAffinityRebindOn == other.sessionAffinityRebindOn &&
+		maps.Equal(s.quotaReserve, other.quotaReserve)
 }
 
 func (s routingRuntimeState) equal(other routingRuntimeState) bool {
@@ -96,6 +101,7 @@ func normalizedRoutingRuntimeState(cfg *config.Config) routingRuntimeState {
 		state.strategy = "fill-first"
 	case "soonest-reset", "soonestreset":
 		state.strategy = "soonest-reset"
+		state.quotaReserve = coreauth.NormalizeQuotaReserves(cfg.Routing.QuotaReserve)
 	}
 	state.sessionAffinity = cfg.Routing.SessionAffinity
 	if ttl := strings.TrimSpace(cfg.Routing.SessionAffinityTTL); ttl != "" {
@@ -137,7 +143,7 @@ func newRoutingSelectorWithExisting(state routingRuntimeState, existing coreauth
 	case "fill-first":
 		selector = &coreauth.FillFirstSelector{}
 	case "soonest-reset":
-		selector = &coreauth.SoonestResetSelector{}
+		selector = coreauth.NewSoonestResetSelector(state.quotaReserve)
 	default:
 		selector = &coreauth.RoundRobinSelector{}
 	}
