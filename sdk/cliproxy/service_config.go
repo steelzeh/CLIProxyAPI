@@ -2,6 +2,7 @@ package cliproxy
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -144,6 +145,9 @@ func newRoutingSelectorWithExisting(state routingRuntimeState, existing coreauth
 		selector = &coreauth.FillFirstSelector{}
 	case "soonest-reset":
 		selector = coreauth.NewSoonestResetSelector(state.quotaReserve)
+		if len(state.quotaReserve) > 0 {
+			log.Infof("soonest-reset: weekly quota reserve %s", formatQuotaReserve(state.quotaReserve))
+		}
 	default:
 		selector = &coreauth.RoundRobinSelector{}
 	}
@@ -411,4 +415,13 @@ func forceHomeRuntimeConfig(cfg *config.Config) {
 	cfg.RemoteManagement.DisableControlPanel = true
 	cfg.Plugins.StoreAuth = nil
 	cfg.KVStore.Disabled = true
+}
+
+// formatQuotaReserve lists the reserve per account in email order, for logs.
+func formatQuotaReserve(reserve map[string]float64) string {
+	parts := make([]string, 0, len(reserve))
+	for _, account := range slices.Sorted(maps.Keys(reserve)) {
+		parts = append(parts, fmt.Sprintf("%s keeps %g%%", account, reserve[account]))
+	}
+	return strings.Join(parts, ", ")
 }
